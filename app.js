@@ -23,7 +23,7 @@
   if (window.navigator.standalone === true) document.documentElement.classList.add('iosapp');
   var Q = new URLSearchParams(location.search);
   var KEY = 'dongpa.v1.';
-  var APP_VERSION = '8ae53bb-12';   // 화면 배포가 버전으로 바꿔 넣는다 (도구/화면_버전.mjs)
+  var APP_VERSION = 'a5c827a-13';   // 화면 배포가 버전으로 바꿔 넣는다 (도구/화면_버전.mjs)
   // 시험 도우미(?sample·?src·?now·?moment·?tab·?every)는 저장소 판에서만. 배포된 앱에서는 무시한다 — 누가 ?src=로 가짜 주문표를 띄우는 링크를 못 만들게 (10/26 검토 AI)
   var DEV = APP_VERSION === 'dev';
   function testQ(k) { return DEV ? Q.get(k) : null; }
@@ -629,7 +629,8 @@
         var cm = cs.outsideCents > 0 ? '메리츠 ' + C.money(cs.brokerCents - cs.outsideCents) + ' (동파 밖 ' + C.money(cs.outsideCents) + ' 뺌)' : '메리츠 ' + C.money(cs.brokerCents);
         bcsh = cs.stale || cs.ledgerCents !== bal(h) ? '<div class="bkc n">' + cm + when + '</div>'   // 받은 뒤 입금·출금 등으로 장부가 바뀜
           : cs.verdict === 'same' ? '<div class="bkc n ok">' + cm + ' ✓</div>'
-          : cs.verdict === 'rp' || cs.verdict === 'first' ? '<div class="bkc n ok">' + cm + ' ✓ · RP 이자 ' + C.money(cs.diffCents, true) + '</div>'
+          // 2027-01-01 세션부터 메리츠 수수료가 쌓이면 메리츠가 장부보다 적을 수 있다(v2.14) — 그땐 '수수료·이자'
+          : cs.verdict === 'rp' || cs.verdict === 'first' ? '<div class="bkc n ok">' + cm + ' ✓ · ' + (cs.diffCents < 0 ? '수수료·이자 ' : 'RP 이자 ') + C.money(cs.diffCents, true) + '</div>'
           : '<div class="bkc n warn">' + cm + ' · 장부보다 ' + C.money(Math.abs(cs.diffCents)) + ' ' + (cs.diffCents > 0 ? '많음' : '적음') + '</div>';
       }
       if (bk.status === 'same') head = '로봇이 메리츠와 맞춰 봄 ✓';
