@@ -23,7 +23,7 @@
   if (window.navigator.standalone === true) document.documentElement.classList.add('iosapp');
   var Q = new URLSearchParams(location.search);
   var KEY = 'dongpa.v1.';
-  var APP_VERSION = 'a5c827a-13';   // 화면 배포가 버전으로 바꿔 넣는다 (도구/화면_버전.mjs)
+  var APP_VERSION = 'bd8c92f-14';   // 화면 배포가 버전으로 바꿔 넣는다 (도구/화면_버전.mjs)
   // 시험 도우미(?sample·?src·?now·?moment·?tab·?every)는 저장소 판에서만. 배포된 앱에서는 무시한다 — 누가 ?src=로 가짜 주문표를 띄우는 링크를 못 만들게 (10/26 검토 AI)
   var DEV = APP_VERSION === 'dev';
   function testQ(k) { return DEV ? Q.get(k) : null; }
@@ -219,9 +219,37 @@
       (stale ? '<div class="alert al-org rise in-card" role="alert"><div class="al-head">이 주문으로 주문하지 마세요</div>이 주문표는 ' + C.mdw(nx.session) +
         '용이에요. 로봇이 ' + C.span(now() - sc.at) + '째 새 화면을 못 만들었어요.</div>' : '') +
       '<div class="dimmable' + (stale ? ' dim' : '') + '">' +
-      (os.length ? '<div class="tks">' + os.map(function (o, k) { return ticket(sc, o, k, sendResHtml(sc, o)); }).join('') + '</div>' + sendHtml(sc, st)
+      (os.length ? '<div class="tks">' + os.map(function (o, k) { return ticket(sc, o, k, sendResHtml(sc, o)); }).join('') + '</div>' + netHtml(sc) + sendHtml(sc, st)
         : '<p class="empty">' + (nx.locked ? '오늘 밤 넣을 주문이 없어요.' : '오늘 밤 넣을 주문이 없어요.') + '</p>') +
       foot + placedHtml(sc, st) + chartSvg(sc) + '</div></section>';
+  }
+
+  /* 퉁치기 (v2.2, 12/21 형님): settings.netOrders 켠 장부 — 메리츠로는 같은 종가에 사고팔 것을 미리 상쇄한 표를 보낸다(로봇/RobotSend.gs netOrders).
+     장부 주문(위 표)은 그대로고, 어떤 종가가 나와도 결과(주식 수·현금)가 같다. 보낸 결과는 이 표의 줄마다 붙는다 */
+  function netBody(o) { return esc(o.type) + ' ' + (o.type === 'MOC' || o.price === null ? '시장가' : C.price(o.price)) + ' × ' + esc(o.qty) + '주'; }
+  function netRow(o, tail) { return '<div class="netrow"><span class="side ' + (o.side === 'BUY' ? 'sbuy' : 'ssell') + '">' + esc(o.side) + '</span> <span class="n">' + netBody(o) + (tail || '') + '</span></div>'; }
+  function netHtml(sc) {
+    var nx = sc.next;
+    if (!nx || nx.netOn !== true) return '';
+    if (!nx.net || !nx.net.length) return '<div class="netbox"><div class="netsub">퉁치기 켜짐 · 오늘 밤은 같은 종가에 사고팔 것이 없어 위 주문 그대로 보내요</div></div>';
+    var rec = !S.other && sendRecFor(sc), live = sendLive(rec);
+    var rows = nx.net.map(function (o) {
+      var it = rec && rec.items.filter(function (x) { return x.id === o.id; })[0], r = it ? sendRes(it, live) : null;
+      return netRow(o) + (r ? '<div class="tkres ' + (r.live ? 'live' : r.ok ? 'ok' : 'no') + '">' + esc(r.h) + (r.s ? '<small>' + esc(r.s) + '</small>' : '') + '</div>' : '');
+    }).join('');
+    return '<div class="netbox"><div class="nethead">메리츠로 보낼 주문 · 퉁치기</div>' +
+      '<div class="netsub">같은 종가에 사고팔 것을 미리 상쇄했어요. 어떤 종가가 나와도 결과(주식 수·현금)는 위 주문과 같아요. 사고파는 양이 줄어 수수료가 덜 나가요. 손으로 넣을 때도 이 표대로 넣으세요.</div>' +
+      '<div class="netrows">' + rows + '</div></div>';
+  }
+  /** 어젯밤 퉁친 표로 맞춘 대조 (broker.net) — 줄마다 ✓ 또는 노란 글 */
+  function brokerNetHtml(bk) {
+    var ns = (bk.orders || []).filter(function (x) { return x.net; });
+    if (!ns.length) return '';
+    return '<div class="netbox"><div class="nethead">메리츠로 보낸 퉁친 주문</div>' +
+      (bk.netFixed ? '<div class="netsub">장부를 고친 밤이라 줄마다가 아니라 보유 수량·달러로 맞춰 봤어요</div>' : '') + '<div class="netrows">' + ns.map(function (x) {
+      return netRow(x.net, x.verdict === 'same' ? ' ✓' : '') + (x.verdict !== 'same' ? '<div class="bknote">' + esc(brokerVerdict(x)) +
+        (x.harmless ? ' · 종가로 보면 어차피 안 됐을 주문이라 결과는 같아요' : '') + '</div>' : '');
+    }).join('') + '</div></div>';
   }
 
   /* 자동주문 작은 B: 오늘 밤 주문 밑 '보내기 ∨' → [증권사로 보내기] → 확인 창 → 밀어서 보내기 (창구 로봇/RobotSend.gs · 설계서 「작은 B 화면」, 11/5 형님) */
@@ -343,7 +371,7 @@
     if (st.kind !== 'before') return '';
     var open = !!S.sendOpen, t = now(), from = st.openMs - SEND_FROM_MS, cut = st.openMs - SEND_CUT_MS, can = t >= from && t < cut;
     return '<div class="send"><button class="sendrow press" data-act="send-toggle" aria-expanded="' + open + '"><span>보내기 ' + (open ? CHEV_UP : CHEV_DN) + '</span></button>' +
-      (open ? '<button class="sendbtn press" data-act="send-open"' + (can ? '' : ' disabled') + '>증권사로 보내기 <small>· ' + nx.orders.length + '건</small></button>' +
+      (open ? '<button class="sendbtn press" data-act="send-open"' + (can ? '' : ' disabled') + '>증권사로 보내기 <small>· ' + (nx.net && nx.net.length ? nx.net.length : nx.orders.length) + '건</small></button>' +
         '<div class="sendcap">' + (t < from ? '한국 ' + C.kstHm(from) + '부터 보낼 수 있어요' : t >= cut ? '개장 10분 전이 지났어요 · 손으로 넣어 주세요' : '누르면 확인 창이 떠요 · 한국 ' + C.kstHm(cut) + '까지') + '</div>' : '') + '</div>';
   }
   /** 확인 창 몸통 (S.sheet.kind === 'send') */
@@ -358,13 +386,14 @@
     var ok = res.canSend && same;
     var rows = res.orders.map(function (o) {
       return '<div class="lrow sl"><span class="side ' + (o.side === 'BUY' ? 'sbuy' : 'ssell') + '">' + esc(o.side) + '</span><div class="lmid"><div class="n l1">' + esc(o.type) + ' ' + (o.price === null ? '시장가' : C.price(o.price)) + ' × ' + esc(o.qty) + '주</div>' +
-        '<div class="n sub">' + (o.lotId ? esc(o.lotId) : '새 Lot') + '</div></div><div class="lrt"><div class="n lamt ' + (o.side === 'BUY' ? 'ink' : 'mute') + '">' + (o.side === 'BUY' ? C.money(-Math.round(o.price * o.qty * 100)) : '') + '</div></div></div>';
+        '<div class="n sub">' + (o.lotId ? esc(o.lotId) : res.net ? '퉁친 주문' : '새 Lot') + '</div></div><div class="lrt"><div class="n lamt ' + (o.side === 'BUY' ? 'ink' : 'mute') + '">' + (o.side === 'BUY' ? C.money(-Math.round(o.price * o.qty * 100)) : '') + '</div></div></div>';
     }).join('');
     var checks = '<div class="prev chks">' + res.checks.map(function (x) { return '<div class="ck1 ' + (x.ok ? 'ok' : 'no') + '"><span>' + (x.ok ? '✓' : '✗') + '</span> ' + esc(x.text) + '</div>'; }).join('') + '</div>';
     var warn = !same ? '<div class="prev warn">화면의 주문과 창구가 본 주문이 달라요. 앱을 닫았다가 다시 열어 주세요.</div>'
       : !res.canSend ? '<div class="prev warn">' + esc(res.problems[0] || '보낼 수 없어요') + (res.problems.length > 1 ? ' (외 ' + (res.problems.length - 1) + '가지)' : '') + '<br>오늘 밤은 손으로 넣어 주세요.</div>' : '';
     var via = sendTarget(S.screen) ? ' · ' + esc((S.screen && S.screen.name) || '') + ' 작은 로봇이 보내요' + (S.screen.orderRobot.engine ? ' (' + esc(S.screen.orderRobot.engine) + ')' : '') : '';
-    return '<p class="sp">' + C.mdw(res.session) + ' 밤 · 메리츠 ' + esc((S.screen && S.screen.name) || '') + ' 계좌 · SELL 먼저, BUY 나중으로 보내요' + via + '</p>' +
+    return '<p class="sp">' + C.mdw(res.session) + ' 밤 · 메리츠 ' + esc((S.screen && S.screen.name) || '') + ' 계좌 · SELL 먼저, BUY 나중으로 보내요' + via +
+      (res.net ? '<br>퉁친 주문표로 보내요 · 어떤 종가가 나와도 결과는 장부 주문과 같아요' : '') + '</p>' +
       '<div>' + rows + '</div>' + checks + warn +
       '<div class="slide' + (ok ? '' : ' off') + '"><div class="strack" role="group" aria-label="밀어서 증권사로 보내기"><button class="sknob" type="button"' + (ok ? '' : ' disabled') +
         ' aria-label="끝까지 밀거나 길게 눌러 보내기">' + ARROW + '</button><div class="slab"><span class="t1">' + (ok ? '밀어서 증권사로 보내기' : '보낼 수 없어요') + '</span><span class="t2">' + res.orders.length + '건 · 끝까지 밀어야 보내져요</span></div>' +
@@ -594,7 +623,7 @@
         (bmap[o.id] ? '<div class="bknote">' + esc(brokerVerdict(bmap[o.id])) + '</div>' : '');
     });
     var bkTop = bk ? brokerLine(bk) + brokerPushHtml() : '';
-    var bkEnd = bk && bk.status === 'differs' ? (bk.extra || []).map(brokerExtra).join('') : '';
+    var bkEnd = (bk && bk.net ? brokerNetHtml(bk) : '') + (bk && bk.status === 'differs' ? (bk.extra || []).map(brokerExtra).join('') : '');
     return '<section class="card"><div class="ch"><h2 class="ct">어젯밤 결과</h2><span class="meta">' + C.mdw(ln.session) + ' 종가 <span class="n" style="color:#fff">' + C.price(ln.close) + '</span></span></div>' +
       (os.length ? '<div class="sum"><span class="pill up">체결 ' + filled + '</span><span class="pill">미체결 ' + missed + '</span>' +
         '<span class="meta">실현손익 <span class="n ' + (pnl > 0 ? 'up' : pnl < 0 ? 'down' : '') + '">' + C.usd(pnl, true) + '</span></span></div>' +
